@@ -1,0 +1,86 @@
+name: 27691 deep sweep
+
+on:
+  push:
+    branches: [ci/27691-deep-sweep]
+  workflow_dispatch:
+
+jobs:
+  build:
+    name: build ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        include:
+          - name: main
+            repo: apache/datafusion
+            ref: 053386b43480bfbf1a09e9ac3d03b5ca9fafe501
+          - name: pr
+            repo: tlfua/datafusion
+            ref: 3605ae0bcdd910c90592b9e596cab29f0ca5bb91
+    steps:
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+          df -h /
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ matrix.repo }}
+          ref: ${{ matrix.ref }}
+          fetch-depth: 1
+      - name: Install protoc
+        run: sudo apt-get update -q && sudo apt-get install -y -q protobuf-compiler
+      - name: Build datafusion-cli
+        run: |
+          git log -1 --format='%H %s'
+          cargo build --profile ci -p datafusion-cli
+          cp target/ci/datafusion-cli bin_${{ matrix.name }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bin_${{ matrix.name }}
+          path: bin_${{ matrix.name }}
+          retention-days: 7
+
+  sweep:
+    needs: build
+    runs-on: ubuntu-latest
+    env:
+      MX_DIR: ${{ github.workspace }}/mx
+      MX_RUNS: "5"
+      MX_JOBS: "4"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: mx
+          merge-multiple: true
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install DuckDB
+        run: pip install -q duckdb==2.0.1
+      - name: Generate pool
+        run: |
+          chmod +x mx/bin_main mx/bin_pr
+          cp sweep/*.py mx/
+          python mx/gen_deep.py
+      - name: Select supported cases
+        run: python mx/run_deep.py select
+      - name: Run main / PR / DuckDB
+        run: python mx/run_deep.py run
+      - name: Classify
+        run: |
+          python mx/run_deep.py classify | tee mx/summary.txt
+          { echo '```'; cat mx/summary.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: sweep-results
+          path: |
+            mx/*.py
+            mx/cases.json
+            mx/cases_supported.json
+            mx/summary.txt
+            mx/out/results.json
+            mx/out/duck.json
+          retention-days: 30
