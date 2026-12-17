@@ -64,7 +64,7 @@ description: Ryan 的 DataFusion PR impl steps default template（仿 Comet 的 
 - 照 `index.md` 的「Open Contribution and Assigning tickets」：先看 issue 有沒有 assignee、有沒有 open 的相關 PR（`gh pr list -R apache/datafusion --search "<issue 編號> in:body"` 和關鍵字），確認不會重複做。
 - 在 issue 留言 `take` 由 `take.yml` 自動 assign。`take.yml` 對同一個 actor 有 concurrency，連續留多個 `take` 會互相取消；一次只留一個，等那個 run 完成再留下一個。
 - 用 `gh` 編輯 apache/datafusion 的 issue 時，`GH_TOKEN` 會 403，改用 `env -u GH_TOKEN gh ...`。
-- 留言、`take` 都是公開動作，user 確認過才做。
+- 留言和 `take` 照「自動發布」的規則直接發。
 
 ### worktree 和 branch
 
@@ -205,14 +205,17 @@ https://github.com/apache/datafusion/pull/27783 被 request changes，原因是�
 - 新增或修改 `pub` 項目時，在 PR 說明逐一列出（`AGENTS.md` 的 Public API）。
 - 寫進 PR 或 issue 的每個說法都要先核實。
 - **Follow-up issue**（自己發現的，或 reviewer 要求、建議另開的）：
-  - 先確認 reviewer 的意思：是要另開 issue，還是要在這個 PR 修？不確定就問 user。
+  - 先確認 reviewer 的意思：是要另開 issue，還是要在這個 PR 修？不確定就直接在該 thread 禮貌地問 reviewer。
   - 另開的話，這個 PR 的 scope 不變。
   - 先搜 existing issue（`gh search issues --repo apache/datafusion "<關鍵字>"`），有就引用，不要重複開。
   - 沒有就在 apache/datafusion 開，照 `.github/ISSUE_TEMPLATE/`。要附可重現的 SQL、預期和實際結果（最好附 DuckDB 的結果），並清楚連回這個 PR、reviewer 的 comment 和相關 issue。
   - 不要自己加或移除 label，triage 由 maintainer 做。
   - 測試或 code 裡留著已知的缺口時，在註解附上 issue 的完整 URL。
-- **公開動作**（PR、issue、comment、`take`）：預設先給 user 看草稿再發布。user 明確說過可以自動發布（例如「post what you need to post」）時才直接發，但發布前一定先做 rubber-duck review 和 link 核實。
-- 回覆 reviewer 要禮貌、專業，先感謝，再說做了什麼、附 commit 和 CI 的 link；不同意時用證據說明，提出替代方案。可以在 thread 裡問 reviewer 要不要再加某些測試。
+- **自動發布**：steps 經 user 確認、開始 E2E 之後，任何一步需要 post 或回覆 thread（回覆 review comment、在 thread 裡問問題、提出請求，例如請 committer 加 label、核准 fork run、問要不要加測試；開 follow-up issue；在 issue 留言或 `take`；更新 PR 說明），一律直接發，不用先給 user 看草稿。
+  - 語氣要禮貌、專業（英文）：先感謝，再說做了什麼或想問什麼，附 commit、CI run 和 issue 的完整 link；問題要具體、好回答；請求要說明原因。
+  - 不同意 reviewer 時用證據說明，提出替代方案，不要爭辯。
+  - 發布前一定先做 rubber-duck review（有沒有說錯、講過頭、語氣不當）和 link 核實；發布後用 `gh api` 拿 `html_url` 確認真的發出去了，並回報給 user。
+  - 例外：user 交代「先不要發」、「等我裁決」時照 user。
 
 ### 執行方式
 
@@ -249,11 +252,11 @@ https://github.com/apache/datafusion/pull/27783 被 request changes，原因是�
 6. **本機靜態檢查**：只編改到的 crate，跑 `cargo clippy -p <crate> --all-targets --all-features -- -D warnings` 和相關的 `.slt`（`cargo test -p datafusion-sqllogictest --test sqllogictests -- <filter>`），每個編譯指令都透過 `with-build-lock.sh`（絕對路徑）。整個 workspace 的檢查交給 fork CI。
 7. **實驗**（有需要時）：benchmark 或矩陣在 Codespace 或 fork workflow 跑，用數據做決定；結果改變 code 的話重做第 4–6 步。跑完不要刪。
 8. **Commit、Preflight、push**：commit message 用 PR 的標題風格（`fix:`、`feat:` 等），加上 `Co-authored-by` 和 `Copilot-Session` trailers。照「push 前跑 Preflight」全部跑一次，寫出每一項的結果，以及哪些沒有真的跑；沒過就修、再 commit、全部重跑。push 後等 fork CI（20–50 分鐘，每 2 分鐘檢查一次），失敗就修，最多 3 輪。新 PR：第一次 push 後開 draft PR。
-9. **Follow-up issue**（有需要時）：先搜 existing issue；草稿經 user 確認（或 user 已授權自動發布）才建立。這一步只記下 issue 的完整 URL，不回覆 reviewer。
+9. **Follow-up issue**（有需要時）：先搜 existing issue；沒有就照「自動發布」直接建立。這一步只記下 issue 的完整 URL，不回覆 reviewer。
 10. **更新 PR 並回覆 reviewer**：
     - 回覆前照第 5 步再抓一次 comments，跟第 5 步的表比對；有新增或被修改的 comment，先停下來給 user 看，需要改 code 就回到第 4 步。
     - 回覆和 PR 說明先給 rubber-duck 檢查有沒有說錯或講過頭。
-    - 照表逐一回覆每個 comment，每個 comment 只回一次，附上 commit、CI run、矩陣結果的 link；要求另開 issue 的 comment，在同一則回覆附上 issue 的完整 URL。
+    - 照表逐一回覆每個 comment（照「自動發布」直接發，禮貌、專業），每個 comment 只回一次，附上 commit、CI run、矩陣結果的 link；要求另開 issue 的 comment，在同一則回覆附上 issue 的完整 URL。
     - 更新 PR 說明（照 template，附 fork CI 全過的 run link 和證據）。需要時請 committer 加 `api change` label、核准 fork run。
     - 新 PR：fork CI 全過、non-draft PR 少於 3 個，就 `gh pr ready`，並在 issue 留言附上 PR 的 link。
     - 送出前逐一核實每個 link。
