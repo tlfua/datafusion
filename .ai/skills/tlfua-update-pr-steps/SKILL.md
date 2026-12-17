@@ -51,10 +51,11 @@ description: Ryan 的 DataFusion PR impl steps default template（仿 Comet 的 
 
 - 產生 steps 和執行每一步時，都要遵守 `AGENTS.md` 和 contributor guide：
   - `docs/source/contributor-guide/index.md`：認領 issue、PR 生命週期、**3 個 open non-draft PR 上限**、小 PR 優先、Pull Requests from Forks。
+  - 以下幾份都在 `docs/source/contributor-guide/` 底下。
   - `testing.md`：測試種類選擇，優先 `.slt`。
   - `pr_review.md`：reviewer 會用的 checklist（Ablation Testing、Back Each Claim with Evidence、效能）。自己的 PR 送出前也照它檢查。
   - `api-health.md`：新增、修改、刪除 `pub` 項目時的規則；breaking change 要 upgrade guide 和 `api change` label。
-  - `ai-policy.md`：AI-assisted 貢獻的規範；PR 和 comment 的每一句 user 都要讀過、能解釋。
+  - `ai-policy.md`：AI-assisted 貢獻的規範；PR 和 comment 的每一句 user 都要讀過、能解釋；回覆 reviewer 不能是 unreviewed、fully AI-generated 的內容（見「自動發布」）。
   - `.github/pull_request_template.md`：PR 說明必答欄位。
 - 有對應的 repo skill 就用（`.ai/skills/` 底下）：自我檢查用 `pr_review` 和 `tlfua-pr-review`（自我檢查模式），動到 `datafusion/ffi/` 用 `datafusion-ffi`，加 benchmark 用 `add-benchmarks`。
 - 這份 SKILL 的規則跟 repo guide 衝突時，以 repo guide 為準，並告訴 user 哪裡衝突。
@@ -147,11 +148,13 @@ https://github.com/apache/datafusion/pull/27783 被 request changes，原因是�
 
 上游對 fork PR 只跑幾個快速 lint job（`check-fmt`、`check-workflow-tool-installs`、`examples-check-datafusion-crates`），完整的 `rust.yml` 在 fork 跑（實測 20–50 分鐘）。跑錯就白等，所以 push 前把不用編譯的檢查在本機全部跑一次。
 
-- **時機：commit 之後、push 之前**，worktree 要乾淨。從 repo root 跑。
-- 清單以 `.github/workflows/dev.yml` 和 `rust.yml` 的 `check-fmt` 為準，每次照它們的 `run:` 步驟跑，不要照記憶。目前是：
+- **時機：commit 之後、push 之前**，worktree 要乾淨。從 repo root 跑。任何 push 到 fork 的 branch 都算，包括實驗 branch。
+- 清單以 `.github/workflows/dev.yml`，加上 `rust.yml` 裡上游對 fork PR 會跑的三個 job 為準，每次照它們的 `run:` 步驟跑，不要照記憶。目前是：
 
   ```sh
   cargo fmt --all -- --check
+  python3 ci/scripts/check_examples_datafusion_crates.py
+  ci/scripts/check_no_cargo_install_in_workflows.sh  # 有改 .github/workflows/ 時
   ci/scripts/license_header.sh            # hawkeye
   ci/scripts/typos_check.sh               # typos
   ci/scripts/doc_prettier_check.sh        # 有改 .md 時；修正用 --write --allow-dirty
@@ -167,7 +170,7 @@ https://github.com/apache/datafusion/pull/27783 被 request changes，原因是�
 ### fork CI 和 benchmark
 
 - 第一次用 fork CI 前，確認 fork 的 Actions tab 已經啟用 workflows，fork 的 `main` 和 upstream 同步（cache 從 fork 的 `main` 來，同步過的 fork 編譯快很多），見 `index.md` 的 Pull Requests from Forks。
-- push 到 `origin`（`tlfua/datafusion`）會觸發 `Rust`、`Dev`、`Dependencies`。upstream PR 上的 `Rust (fork)` check 由 `fork_ci_status.yml` 鏡像 fork 的 run。fork 的 run 有時卡在 `action_required`，要到 https://github.com/tlfua/datafusion/actions 手動核准。
+- push 到 `origin`（`tlfua/datafusion`）會觸發 `Rust`、`Dev`、`Dependencies`。upstream PR 上的 `Rust (fork)` check 由 `fork_ci_status.yml` 鏡像 fork 的 run。fork 的 run 有時卡在 `action_required`，要到 https://github.com/tlfua/datafusion/actions 由 user 自己核准（committer 沒有權限核准 fork 的 run）。
 - 用背景 shell 每 2 分鐘查一次（`gh run list -R tlfua/datafusion -b <branch> --json databaseId,status,conclusion,url,workflowName`），有 job 失敗或整個 run 結束就處理。失敗就讀 `gh run view <id> -R tlfua/datafusion --log-failed`，修好後重做 review 和 Preflight，commit 後再 push，最多連修 3 輪。CI 環境本身的問題（runner、網路、flaky test）停下來回報，不要亂改 code；flaky 的先搜有沒有既有 issue。
 - 自己加的實驗 branch 或 workflow 跑完不要刪，PR 裡要放 run 的 link；PR merge 後、user 說可以刪才刪。實驗用的 workflow 不要放進 PR。
 - 貼實驗結果時，寫明 config、版本、資料、矩陣規模，並附 run 的 link。
@@ -205,17 +208,22 @@ https://github.com/apache/datafusion/pull/27783 被 request changes，原因是�
 - 新增或修改 `pub` 項目時，在 PR 說明逐一列出（`AGENTS.md` 的 Public API）。
 - 寫進 PR 或 issue 的每個說法都要先核實。
 - **Follow-up issue**（自己發現的，或 reviewer 要求、建議另開的）：
-  - 先確認 reviewer 的意思：是要另開 issue，還是要在這個 PR 修？不確定就直接在該 thread 禮貌地問 reviewer。
+  - 先確認 reviewer 的意思：是要另開 issue，還是要在這個 PR 修？不確定就在該 thread 禮貌地問 reviewer（照「自動發布」的批次規則）。
   - 另開的話，這個 PR 的 scope 不變。
   - 先搜 existing issue（`gh search issues --repo apache/datafusion "<關鍵字>"`），有就引用，不要重複開。
   - 沒有就在 apache/datafusion 開，照 `.github/ISSUE_TEMPLATE/`。要附可重現的 SQL、預期和實際結果（最好附 DuckDB 的結果），並清楚連回這個 PR、reviewer 的 comment 和相關 issue。
   - 不要自己加或移除 label，triage 由 maintainer 做。
   - 測試或 code 裡留著已知的缺口時，在註解附上 issue 的完整 URL。
-- **自動發布**：steps 經 user 確認、開始 E2E 之後，任何一步需要 post 或回覆 thread（回覆 review comment、在 thread 裡問問題、提出請求，例如請 committer 加 label、核准 fork run、問要不要加測試；開 follow-up issue；在 issue 留言或 `take`；更新 PR 說明），一律直接發，不用先給 user 看草稿。
-  - 語氣要禮貌、專業（英文）：先感謝，再說做了什麼或想問什麼，附 commit、CI run 和 issue 的完整 link；問題要具體、好回答；請求要說明原因。
+- **自動發布**：steps 經 user 確認、開始 E2E 之後，post 分兩類。
+  - **直接發、不問 user**：流程性的 post，例如 `take`、在 issue 留言附上 PR link、貼 fork CI 全過的 run link、請 committer 加 `api change` label、`gh pr ready`、開 draft PR，以及有可重現 SQL、已驗證過的 follow-up issue（template 裡 `Willingness to contribute` 這類欄位不要替 user 選，留空）。
+  - **每輪批次給 user 看一次，user 說 OK 就馬上全部發**：回覆 reviewer、在 review thread 裡問問題或提出請求、PR 說明的實質改寫。`ai-policy.md` 的「Responding to review comments」禁止 unreviewed、fully AI-generated 的回覆，要求 user 讀過、理解；step 的核准不等於內容的核准。把這一輪所有草稿（英文，附中文一句摘要）一次列出，不要一則一則問。user 已經在這一輪明確說「直接發」時照 user，但要在回報中提醒這個政策。
+  - 兩類都要禮貌、專業（英文）：先感謝，再回答對方真正問的問題或說明請求的原因；附 commit、CI run 和 issue 的完整 link；問題要具體、好回答。
+  - 不要寫 `ai-policy.md` 列的「unreviewed AI reply」樣子：只摘要 diff、沒回答問題；列出本機跑過的指令（`cargo fmt`、`cargo test`）和結果；寫出前後文不通的話。
   - 不同意 reviewer 時用證據說明，提出替代方案，不要爭辯。
-  - 發布前一定先做 rubber-duck review（有沒有說錯、講過頭、語氣不當）和 link 核實；發布後用 `gh api` 拿 `html_url` 確認真的發出去了，並回報給 user。
-  - 例外：user 交代「先不要發」、「等我裁決」時照 user。
+  - 發布前一定先做 rubber-duck review（有沒有說錯、講過頭、語氣不當、上面那些 AI reply 樣子）和 link 核實；發布後用 `gh api` 拿 `html_url` 確認真的發出去了，並回報給 user。
+  - user 交代「先不要發」、「等我裁決」時，兩類都停。
+- 回覆時可以在 thread 裡問 reviewer 要不要再加某些測試。
+- fix 要進 release branch（`branch-NN`）時，照 `docs/source/contributor-guide/release_management.md` 的 Backport Criteria 和 Backport Workflow（`git cherry-pick` 後另開 backport PR，標題加 `[branch-NN]`）。要不要 backport 先問 user，這份 template 預設不含 backport。
 
 ### 執行方式
 
@@ -250,14 +258,14 @@ https://github.com/apache/datafusion/pull/27783 被 request changes，原因是�
    列一張表：每個 comment（附完整 URL）、白話說明、驗證結果（成立 / 不成立和證據）、處理方式（在這個 PR 修／另開 issue／不處理和原因）、對應的 diff 或測試。**處理方式只能沿用第 0 步和 user 已確認的結論**；新出現或 user 沒決定過的 comment，停下來列給 user。
 
 6. **本機靜態檢查**：只編改到的 crate，跑 `cargo clippy -p <crate> --all-targets --all-features -- -D warnings` 和相關的 `.slt`（`cargo test -p datafusion-sqllogictest --test sqllogictests -- <filter>`），每個編譯指令都透過 `with-build-lock.sh`（絕對路徑）。整個 workspace 的檢查交給 fork CI。
-7. **實驗**（有需要時）：benchmark 或矩陣在 Codespace 或 fork workflow 跑，用數據做決定；結果改變 code 的話重做第 4–6 步。跑完不要刪。
+7. **實驗**（有需要時）：benchmark 或矩陣在 Codespace 或 fork workflow 跑，用數據做決定；push 實驗 branch 前也要跑 Preflight。結果改變 code 的話重做第 4–6 步。跑完不要刪。
 8. **Commit、Preflight、push**：commit message 用 PR 的標題風格（`fix:`、`feat:` 等），加上 `Co-authored-by` 和 `Copilot-Session` trailers。照「push 前跑 Preflight」全部跑一次，寫出每一項的結果，以及哪些沒有真的跑；沒過就修、再 commit、全部重跑。push 後等 fork CI（20–50 分鐘，每 2 分鐘檢查一次），失敗就修，最多 3 輪。新 PR：第一次 push 後開 draft PR。
 9. **Follow-up issue**（有需要時）：先搜 existing issue；沒有就照「自動發布」直接建立。這一步只記下 issue 的完整 URL，不回覆 reviewer。
 10. **更新 PR 並回覆 reviewer**：
-    - 回覆前照第 5 步再抓一次 comments，跟第 5 步的表比對；有新增或被修改的 comment，先停下來給 user 看，需要改 code 就回到第 4 步。
-    - 回覆和 PR 說明先給 rubber-duck 檢查有沒有說錯或講過頭。
-    - 照表逐一回覆每個 comment（照「自動發布」直接發，禮貌、專業），每個 comment 只回一次，附上 commit、CI run、矩陣結果的 link；要求另開 issue 的 comment，在同一則回覆附上 issue 的完整 URL。
-    - 更新 PR 說明（照 template，附 fork CI 全過的 run link 和證據）。需要時請 committer 加 `api change` label、核准 fork run。
+    - 回覆前照第 5 步再抓一次 comments，跟第 5 步的表比對；有新增或被修改的 comment，先停下來給 user 看，需要改 code 就回到第 4 步；user 決定後照下面繼續。
+    - 回覆和 PR 說明先給 rubber-duck 檢查有沒有說錯、講過頭，或像 unreviewed AI reply。
+    - 照表逐一寫好每個 comment 的回覆，照「自動發布」批次給 user 看一次，user 說 OK 就全部發；每個 comment 只回一次，附上 commit、CI run、矩陣結果的 link；要求另開 issue 的 comment，在同一則回覆附上 issue 的完整 URL。
+    - 更新 PR 說明（照 template，附 fork CI 全過的 run link 和證據）。需要時請 committer 加 `api change` label。
     - 新 PR：fork CI 全過、non-draft PR 少於 3 個，就 `gh pr ready`，並在 issue 留言附上 PR 的 link。
     - 送出前逐一核實每個 link。
 11. **收尾**：把 session todo 標成完成、停掉效率檢查的 schedule、停掉 Codespace、清掉暫存檔，確認 worktree 乾淨，給 user 看 updated PR 的完整 URL（核實過、點得開）。
