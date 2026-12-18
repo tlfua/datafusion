@@ -4278,10 +4278,10 @@ fn test_unparse_stacked_limits() -> Result<()> {
         .iter()
         .map(|plan| Ok(plan_to_sql(plan)?.to_string()))
         .collect::<Result<Vec<_>>>()?;
-    assert_snapshot!(sqls.join("\n"), @r"
+    assert_snapshot!(sqls.join("\n"), @r#"
     SELECT * FROM (SELECT * FROM t LIMIT 1) LIMIT 0
     SELECT 7 FROM (SELECT * FROM (SELECT * FROM t LIMIT 1) LIMIT 0)
-    SELECT * FROM (SELECT count(1) FROM t LIMIT 1) LIMIT 0
+    SELECT * FROM (SELECT count(1) AS "count(Int32(1))" FROM t LIMIT 1) LIMIT 0
     SELECT * FROM (SELECT * FROM t LIMIT 2 OFFSET 1) LIMIT 1
     SELECT * FROM (SELECT * FROM t LIMIT 2) LIMIT 1 OFFSET 1
     SELECT * FROM (SELECT * FROM t LIMIT 1) OFFSET 2
@@ -4290,7 +4290,7 @@ fn test_unparse_stacked_limits() -> Result<()> {
     SELECT * FROM (SELECT * FROM t LIMIT 1) ORDER BY a ASC NULLS FIRST LIMIT 0
     SELECT * FROM (SELECT * FROM t LIMIT 2) ORDER BY a ASC NULLS FIRST LIMIT 1
     SELECT * FROM (SELECT * FROM t LIMIT 2) WHERE (a > 0) LIMIT 1
-    ");
+    "#);
     Ok(())
 }
 
@@ -4304,7 +4304,7 @@ fn test_unparse_stacked_limits_with_derived_table_alias() -> Result<()> {
     assert_snapshot!(sqls.join("\n"), @r#"
     SELECT * FROM (SELECT * FROM "t" LIMIT 1) AS "derived_limit" LIMIT 0
     SELECT 7 FROM (SELECT * FROM (SELECT * FROM "t" LIMIT 1) AS "derived_limit" LIMIT 0) AS "derived_limit"
-    SELECT * FROM (SELECT count(1) FROM "t" LIMIT 1) AS "derived_limit" LIMIT 0
+    SELECT * FROM (SELECT count(1) AS "count(Int32(1))" FROM "t" LIMIT 1) AS "derived_limit" LIMIT 0
     SELECT * FROM (SELECT * FROM "t" LIMIT 2 OFFSET 1) AS "derived_limit" LIMIT 1
     SELECT * FROM (SELECT * FROM "t" LIMIT 2) AS "derived_limit" LIMIT 1 OFFSET 1
     SELECT * FROM (SELECT * FROM "t" LIMIT 1) AS "derived_limit" OFFSET 2
@@ -4470,6 +4470,7 @@ fn test_unparse_stacked_limits_duplicate_names() -> Result<()> {
                 (vec!["l.a"], vec!["ra.a"]),
                 None,
             )?
+            .project(vec![col("l.a"), col("l.b"), col("ra.a"), col("ra.c")])?
             .limit(0, Some(3))
     };
     let plans = [
@@ -4492,6 +4493,10 @@ fn test_unparse_stacked_limits_duplicate_names() -> Result<()> {
         })
         .collect::<Result<Vec<_>>>()?;
     assert_snapshot!(sqls.join("\n"), @r#"
+    SELECT * FROM (SELECT l.a, l.b, ra.a, ra.c FROM l LEFT OUTER JOIN ra ON l.a = ra.a LIMIT 3) ORDER BY b ASC NULLS FIRST LIMIT 5
+    SELECT * FROM (SELECT "l"."a", "l"."b", "ra"."a", "ra"."c" FROM "l" LEFT OUTER JOIN "ra" ON "l"."a" = "ra"."a" LIMIT 3) AS "derived_limit" ORDER BY "derived_limit"."b" ASC NULLS FIRST LIMIT 5
+    SELECT * FROM (SELECT l.a, l.b, ra.a, ra.c FROM l LEFT OUTER JOIN ra ON l.a = ra.a LIMIT 3) WHERE (ra.a > c) LIMIT 5
+    SELECT * FROM (SELECT "l"."a", "l"."b", "ra"."a", "ra"."c" FROM "l" LEFT OUTER JOIN "ra" ON "l"."a" = "ra"."a" LIMIT 3) AS "derived_limit" WHERE ("ra"."a" > "derived_limit"."c") LIMIT 5
     "#);
     Ok(())
 }
