@@ -171,7 +171,7 @@ https://github.com/apache/datafusion/pull/27783 被 request changes，原因是�
 
 - 第一次用 fork CI 前，確認 fork 的 Actions tab 已經啟用 workflows，fork 的 `main` 和 upstream 同步（cache 從 fork 的 `main` 來，同步過的 fork 編譯快很多），見 `index.md` 的 Pull Requests from Forks。
 - push 到 `origin`（`tlfua/datafusion`）會觸發 `Rust`、`Dev`、`Dependencies`。upstream PR 上的 `Rust (fork)` check 由 `fork_ci_status.yml` 鏡像 fork 的 run。fork 的 run 有時卡在 `action_required`，要到 https://github.com/tlfua/datafusion/actions 由 user 自己核准（committer 沒有權限核准 fork 的 run）。
-- 用背景 shell 每 2 分鐘查一次（`gh run list -R tlfua/datafusion -b <branch> --json databaseId,status,conclusion,url,workflowName`），有 job 失敗或整個 run 結束就處理。失敗就讀 `gh run view <id> -R tlfua/datafusion --log-failed`，修好後重做 review 和 Preflight，commit 後再 push，最多連修 3 輪。跟這個 PR 無關的失敗（runner、網路、flaky test）不要亂改 code，先重跑一次；還是失敗，就照「發布內容討論」談好的處理，沒談過才停下來回報。
+- 用背景 shell 每 2 分鐘查一次（`gh run list -R tlfua/datafusion -b <branch> --json databaseId,status,conclusion,url,workflowName`），有 job 失敗或整個 run 結束就處理。失敗就讀 `gh run view <id> -R tlfua/datafusion --log-failed`，修好後重做 review 和 Preflight，commit 後再 push，最多連修 3 輪。跟這個 PR 無關的失敗（runner、網路、flaky test）不要亂改 code，先重跑一次；還是失敗，就照「發布內容討論」談好的處理，沒談過才停下來回報。flaky 的先搜有沒有既有 issue。
 - 自己加的實驗 branch 或 workflow 跑完不要刪，PR 裡要放 run 的 link；PR merge 後、user 說可以刪才刪。實驗用的 workflow 不要放進 PR。
 - 貼實驗結果時，寫明 config、版本、資料、矩陣規模，並附 run 的 link。
 
